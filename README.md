@@ -2,38 +2,42 @@
 
 ## Connection
 
-### Base URL
+### Website URL
 
-- `{{connection.baseUrl}}`
+- `{{connection.websiteUrl}}/`
+
+All API requests are sent as `POST` to the WordPress site's home URL. The plugin intercepts requests that contain `quillcrm_zapier_action` in the JSON body.
 
 ### Authentication
 
-All requests must include authentication via one of these methods:
+All requests must include `api_key` in the JSON request body.
 
-1. **Body parameter:** `api_key` in the JSON request body
-2. **Header:** `x_api_key`
-3. **Header:** `Authorization: Bearer {{connection.apiKey}}`
+### Request Format
 
-### Logging
+Every request is a `POST` with a JSON body containing at minimum:
 
-Sensitive fields (`api_key`) are sanitized from logs.
+```json
+{
+  "quillcrm_zapier_action": "<action_name>",
+  "api_key": "{{connection.apiKey}}"
+}
+```
+
+The `quillcrm_zapier_action` field determines which handler processes the request.
 
 ---
 
-## Auth Test
+## Verify API Key
 
-Verify that the API key is valid.
+Verify that an API key is valid. This action runs **before** the general authentication check, so it can be used to test credentials during connection setup.
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/auth/test
-```
+**Action:** `verify_api_key`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "verify_api_key",
   "api_key": "{{connection.apiKey}}"
 }
 ```
@@ -42,13 +46,38 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/auth/test
 
 ```json
 {
-  "success": true,
+  "message": "API key is valid.",
+  "site_name": "My WordPress Site",
+  "site_url": "https://example.com",
+  "version": "1.0.0"
+}
+```
+
+---
+
+## Auth Test
+
+Verify that the API key is valid (requires passing the general auth check first).
+
+**Action:** `test_authentication`
+
+**Request Body**
+
+```json
+{
+  "quillcrm_zapier_action": "test_authentication",
+  "api_key": "{{connection.apiKey}}"
+}
+```
+
+**Success Response**
+
+```json
+{
   "message": "Authentication successful!",
-  "data": {
-    "site_name": "My WordPress Site",
-    "site_url": "https://example.com",
-    "version": "1.0.0"
-  }
+  "site_name": "My WordPress Site",
+  "site_url": "https://example.com",
+  "version": "1.0.0"
 }
 ```
 
@@ -85,16 +114,13 @@ QuillCRM Pro supports attaching and detaching webhooks for contact and deal even
 
 ### Attach Webhook
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/webhooks/subscribe
-```
+**Action:** `subscribe`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "subscribe",
   "api_key": "{{connection.apiKey}}",
   "hook_url": "{{webhook.url}}",
   "zap_id": "{{bundle.meta.zap.id}}",
@@ -116,6 +142,7 @@ Depending on the trigger type, you can include additional filters:
 
 ```json
 {
+  "quillcrm_zapier_action": "subscribe",
   "api_key": "{{connection.apiKey}}",
   "hook_url": "{{webhook.url}}",
   "zap_id": "{{bundle.meta.zap.id}}",
@@ -128,6 +155,7 @@ Depending on the trigger type, you can include additional filters:
 
 ```json
 {
+  "quillcrm_zapier_action": "subscribe",
   "api_key": "{{connection.apiKey}}",
   "hook_url": "{{webhook.url}}",
   "zap_id": "{{bundle.meta.zap.id}}",
@@ -141,30 +169,31 @@ Depending on the trigger type, you can include additional filters:
 
 ```json
 {
-  "success": true,
-  "message": "Webhook subscribed successfully!",
-  "data": {
-    "webhook_id": "uuid-string"
-  }
+  "webhook_id": "uuid-string",
+  "message": "Webhook subscribed successfully."
 }
 ```
 
-- `webhook_id` is stored and used for detach requests.
+If the `zap_id` matches an existing webhook, the webhook is updated instead:
+
+```json
+{
+  "webhook_id": "uuid-string",
+  "message": "Webhook updated successfully."
+}
+```
 
 ---
 
 ### Detach Webhook
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/webhooks/unsubscribe
-```
+**Action:** `unsubscribe`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "unsubscribe",
   "api_key": "{{connection.apiKey}}",
   "webhook_id": "{{webhook.id}}",
   "zap_id": "{{bundle.meta.zap.id}}"
@@ -179,17 +208,32 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/webhooks/unsubscri
 
 ### List Webhooks
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/webhooks
-```
+**Action:** `get_webhooks`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "get_webhooks",
   "api_key": "{{connection.apiKey}}"
+}
+```
+
+**Response**
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "webhook_id": "uuid-string",
+      "hook_url": "https://hooks.zapier.com/...",
+      "trigger_type": "contact_subscribed",
+      "zap_id": "zap-123",
+      "created_at": "2026-01-15 10:30:00",
+      "updated_at": "2026-01-15 10:30:00"
+    }
+  ]
 }
 ```
 
@@ -197,28 +241,35 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/webhooks
 
 ### Polling
 
-**Endpoint**
+**Action:** `polling`
 
-```
-GET {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/polling/{trigger_type}
+**Request Body**
+
+```json
+{
+  "quillcrm_zapier_action": "polling",
+  "api_key": "{{connection.apiKey}}",
+  "trigger_type": "<trigger_type>"
+}
 ```
 
-Used for REST Hook-style polling. `{trigger_type}` must be one of the supported trigger types listed above.
+`trigger_type` must be one of the supported trigger types listed above. Returns sample data for the given trigger type.
 
 ---
 
 ## Reference Endpoints
 
-These endpoints return data used to populate dropdowns and filters in Zapier.
+These actions return data used to populate dropdowns and filters in Zapier. All return a wrapped `{success, data}` response.
 
 ### Get Pipelines
 
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/pipelines
-```
+**Action:** `get_pipelines`
 
 ```json
-{ "api_key": "{{connection.apiKey}}" }
+{
+  "quillcrm_zapier_action": "get_pipelines",
+  "api_key": "{{connection.apiKey}}"
+}
 ```
 
 **Response**
@@ -234,12 +285,11 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/pipelines
 
 ### Get Stages
 
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/stages
-```
+**Action:** `get_stages`
 
 ```json
 {
+  "quillcrm_zapier_action": "get_stages",
   "api_key": "{{connection.apiKey}}",
   "pipeline_id": 1
 }
@@ -259,12 +309,13 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/stages
 
 ### Get Owners
 
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/owners
-```
+**Action:** `get_owners`
 
 ```json
-{ "api_key": "{{connection.apiKey}}" }
+{
+  "quillcrm_zapier_action": "get_owners",
+  "api_key": "{{connection.apiKey}}"
+}
 ```
 
 **Response**
@@ -280,12 +331,13 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/owners
 
 ### Get Lists
 
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/lists
-```
+**Action:** `get_lists`
 
 ```json
-{ "api_key": "{{connection.apiKey}}" }
+{
+  "quillcrm_zapier_action": "get_lists",
+  "api_key": "{{connection.apiKey}}"
+}
 ```
 
 **Response**
@@ -301,12 +353,13 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/lists
 
 ### Get Tags
 
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/tags
-```
+**Action:** `get_tags`
 
 ```json
-{ "api_key": "{{connection.apiKey}}" }
+{
+  "quillcrm_zapier_action": "get_tags",
+  "api_key": "{{connection.apiKey}}"
+}
 ```
 
 **Response**
@@ -324,18 +377,17 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/tags
 
 ## Contact Actions
 
+All contact actions return a flat JSON response (no `{success, data}` wrapper).
+
 ### Create Contact
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/contacts/create
-```
+**Action:** `create_contact`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "create_contact",
   "api_key": "{{connection.apiKey}}",
   "email": "jane@example.com",
   "first_name": "Jane",
@@ -389,20 +441,19 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/contacts/create
 }
 ```
 
+If a contact with the given email already exists, it is updated instead of created.
+
 ---
 
 ### Add Tags to Contact
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/contacts/add-tags
-```
+**Action:** `add_tags`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "add_tags",
   "api_key": "{{connection.apiKey}}",
   "email": "jane@example.com",
   "tag_ids": [1, 2]
@@ -413,16 +464,13 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/contacts/add-tags
 
 ### Remove Tags from Contact
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/contacts/remove-tags
-```
+**Action:** `remove_tags`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "remove_tags",
   "api_key": "{{connection.apiKey}}",
   "email": "jane@example.com",
   "tag_ids": [1, 2]
@@ -433,16 +481,13 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/contacts/remove-ta
 
 ### Add Contact to Lists
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/contacts/add-to-lists
-```
+**Action:** `add_to_lists`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "add_to_lists",
   "api_key": "{{connection.apiKey}}",
   "email": "jane@example.com",
   "list_ids": [1, 3]
@@ -453,16 +498,13 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/contacts/add-to-li
 
 ### Remove Contact from Lists
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/contacts/remove-from-lists
-```
+**Action:** `remove_from_lists`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "remove_from_lists",
   "api_key": "{{connection.apiKey}}",
   "email": "jane@example.com",
   "list_ids": [1, 3]
@@ -473,16 +515,13 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/contacts/remove-fr
 
 ### Change Contact Status
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/contacts/change-status
-```
+**Action:** `change_status`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "change_status",
   "api_key": "{{connection.apiKey}}",
   "email": "jane@example.com",
   "status_type": "email_status",
@@ -498,18 +537,17 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/contacts/change-st
 
 ## Deal Actions
 
+All deal actions return a flat JSON response (no `{success, data}` wrapper).
+
 ### Create Deal
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/deals/create
-```
+**Action:** `add_deal`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "add_deal",
   "api_key": "{{connection.apiKey}}",
   "title": "New Deal",
   "email": "jane@example.com",
@@ -522,6 +560,8 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/deals/create
   "source": "zapier"
 }
 ```
+
+If `stage_id` is omitted, the first stage in the pipeline (by sort order) is used. If `source` is omitted, defaults to `"zapier"`.
 
 **Success Response**
 
@@ -556,16 +596,13 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/deals/create
 
 ### Update Deal Title
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/deals/update-title
-```
+**Action:** `update_deal_title`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "update_deal_title",
   "api_key": "{{connection.apiKey}}",
   "deal_id": 456,
   "title": "Updated Deal Title"
@@ -576,16 +613,13 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/deals/update-title
 
 ### Update Deal Value
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/deals/update-value
-```
+**Action:** `update_deal_value`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "update_deal_value",
   "api_key": "{{connection.apiKey}}",
   "deal_id": 456,
   "value": 7500
@@ -596,16 +630,13 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/deals/update-value
 
 ### Update Deal Owner
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/deals/update-owner
-```
+**Action:** `update_deal_owner`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "update_deal_owner",
   "api_key": "{{connection.apiKey}}",
   "deal_id": 456,
   "owner_id": 2
@@ -616,16 +647,13 @@ POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/deals/update-owner
 
 ### Update Deal Stage
 
-**Endpoint**
-
-```
-POST {{connection.baseUrl}}/wp-json/qc/v1/integrations/zapier/deals/update-stage
-```
+**Action:** `update_deal_stage`
 
 **Request Body**
 
 ```json
 {
+  "quillcrm_zapier_action": "update_deal_stage",
   "api_key": "{{connection.apiKey}}",
   "deal_id": 456,
   "stage_id": 3,
@@ -771,28 +799,46 @@ For `deal_owner_changed`:
 
 ## Error Responses
 
-All endpoints return errors in one of the following formats:
+All endpoints return errors as flat JSON:
 
-### WordPress REST API Errors (auth/validation)
+### Authentication Error
 
 ```json
 {
-  "code": "invalid_api_key",
-  "message": "Invalid API key.",
-  "data": {
-    "status": 401
-  }
+  "message": "Invalid api key."
 }
 ```
 
-### Action Handler Errors
+HTTP status: `401`
+
+### Validation Error
+
+```json
+{
+  "message": "Missing hook_url."
+}
+```
+
+HTTP status: `422`
+
+### Action Handler Error
 
 ```json
 {
   "success": false,
-  "code": "error_code",
-  "message": "Human-readable error message."
+  "code": "not_found",
+  "message": "No contact found with email \"jane@example.com\"."
 }
 ```
 
-Common HTTP status codes: `400` (bad request), `401` (unauthorized), `404` (not found), `500` (server error).
+HTTP status: `400` (bad request), `404` (not found), `500` (server error)
+
+### Unknown Action
+
+```json
+{
+  "message": "Unknown action."
+}
+```
+
+HTTP status: `422`
